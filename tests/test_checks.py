@@ -109,6 +109,16 @@ def test_ip(ip_service):
     url, answer = ip_service
     r = REGISTRY["ip"]({"url": url}).run(ctx())[0]
     assert (r.name, r.value, r.type, r.params) == ("ip", "203.0.113.7", "string", {"dynamic": True})
+    # proxy = false: direct connection even if a (broken) proxy is configured
+    import os
+    os.environ["http_proxy"] = "http://127.0.0.1:1"
+    try:
+        with pytest.raises(CheckError):
+            REGISTRY["ip"]({"url": url, "timeout": 2}).run(ctx())
+        r = REGISTRY["ip"]({"url": url, "proxy": False}).run(ctx())[0]
+        assert r.value == "203.0.113.7" and "no proxy" in r.details
+    finally:
+        del os.environ["http_proxy"]
     answer["text"] = "<html>blocked</html>"
     with pytest.raises(CheckError, match="not an IP"):
         REGISTRY["ip"]({"url": url}).run(ctx())

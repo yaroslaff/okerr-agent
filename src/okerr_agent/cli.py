@@ -53,6 +53,7 @@ prefix = "{{hostname}}:"
 [checks.ip]
 enabled = false
 # url = "https://checkip.amazonaws.com"
+# proxy = false                   # ignore http(s)_proxy: the service must see our own address
 
 # [checks.run.nginx]
 # command = "systemctl is-active --quiet nginx"

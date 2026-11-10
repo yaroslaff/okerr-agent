@@ -71,11 +71,12 @@ The config has no limits (`max = 90` is rejected): limits are evaluated by the c
 | `df` | `df:<mount>` (`/` -> `root`, `/var/log` -> `var-log`) | numerical, % used (like df(1)), details: used / total / free | `max=85` | `mounts` (only these), `ignore_mount`, `ignore_device` (regex) |
 | `la` | `la` | numerical, load average | `max` = number of CPUs | `period` (1, 5, 15; default 5) |
 | `run` | `run:<instance>` | heartbeat: exit code 0 -> OK, else ERR with exit code and first output line; timeout -> ERR | - | `command` (required, shell), `timeout` (30) |
-| `ip` | `ip` | string, external IP; `dynamic`: a new value is notified (`value` event), status stays OK | `dynamic=true` | `url` (default `https://checkip.amazonaws.com`), `timeout` (10) |
+| `ip` | `ip` | string, external IP; `dynamic`: a new value is notified (`value` event), status stays OK | `dynamic=true` | `url` (default `https://checkip.amazonaws.com`), `timeout` (10), `proxy` (true; false: ignore proxy environment) |
 
 `ip` asks a third party service (one GET, User-Agent `okerr-agent/<version>`); the answer
 must be an IP address. Through an HTTP proxy (`https_proxy`) the service sees the proxy's
-address. To get an ERR instead of a notification on change, switch the indicator in the
+address: set `proxy = false` to connect directly (only this check; sending to the core
+still honours the proxy settings). To get an ERR instead of a notification on change, switch the indicator in the
 core to `autoinit` (reference = first IP). It is disabled in the `setup` template.
 
 `df` reports real filesystems only (block devices `/dev/...`, not loop devices, not

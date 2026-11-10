@@ -1,3 +1,3 @@
 """okerr agent: host checks reported to okerr core."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
