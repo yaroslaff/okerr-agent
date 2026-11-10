@@ -3,7 +3,7 @@
 okerr-agent list            available checks and their parameters
 okerr-agent show [CHECK]    run checks, print results (nothing is sent)
 okerr-agent run [CHECK]     run checks and send results to the core
-okerr-agent init            create config template
+okerr-agent setup           create config template
 """
 
 import argparse
@@ -145,7 +145,7 @@ def cmd_run(args) -> int:
     return EXIT_PARTIAL if failed else EXIT_OK
 
 
-def cmd_init(args) -> int:
+def cmd_setup(args) -> int:
     path = Path(args.config).expanduser() if args.config else (
         DEFAULT_PATHS[0] if os.geteuid() == 0 else DEFAULT_PATHS[1])
     if path.exists() and not args.force:
@@ -192,12 +192,12 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("-q", "--quiet", action="store_true", help="print only errors (for cron)")
     c.set_defaults(func=cmd_run)
 
-    c = sub.add_parser("init", parents=[common], help="create config template")
+    c = sub.add_parser("setup", parents=[common], help="create config template")
     c.add_argument("--url", default="http://127.0.0.1:8000", help="core API URL")
     c.add_argument("--project", default="myproject", help="project textid")
     c.add_argument("--secret", default="", help="secret")
     c.add_argument("-f", "--force", action="store_true", help="overwrite existing config")
-    c.set_defaults(func=cmd_init)
+    c.set_defaults(func=cmd_setup)
     return p
 
 

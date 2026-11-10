@@ -30,7 +30,7 @@ Safety:
 | `okerr-agent list` (`l`) | available checks and their parameters |
 | `okerr-agent show [CHECK...]` (`s`) | run checks, print results, send nothing (`--json`) |
 | `okerr-agent run [CHECK...]` (`r`) | run checks and send (`-q`: only errors, for cron) |
-| `okerr-agent init` | create config (`--url`, `--project`, `--secret`, `-f`), mode 600 |
+| `okerr-agent setup` | create config (`--url`, `--project`, `--secret`, `-f`), mode 600 |
 
 `CHECK`: check name (`df`, `run` = all instances) or instance (`run.nginx`).
 Options: `-c CONFIG`, `-v` (debug). Exit codes: 0 ok, 1 config error, 2 some checks or

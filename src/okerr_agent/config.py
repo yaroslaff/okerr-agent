@@ -54,7 +54,7 @@ def find_path(explicit: str | None = None) -> Path:
     for p in DEFAULT_PATHS:
         if p.exists():
             return p
-    raise ConfigError("no config: create one with 'okerr-agent init' "
+    raise ConfigError("no config: create one with 'okerr-agent setup' "
                       f"({', '.join(str(p) for p in DEFAULT_PATHS)}, or -c / ${ENV})")
 
 

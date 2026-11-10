@@ -8,14 +8,14 @@ commands) and reports them to okerr core as passive indicators. No dependencies
 
 ```sh
 pipx install okerr-agent              # or from a checkout: pipx install ./agent
-okerr-agent init --url https://okerr.example.com --project myproj --secret S
+okerr-agent setup --url https://okerr.example.com --project myproj --secret S
 okerr-agent show                      # what would be sent
 okerr-agent run                       # send once
 crontab -e                            # */5 * * * * /path/to/okerr-agent run -q
 ```
 
 System wide (config in `/etc/okerr/agent.toml`): `sudo pipx install --global okerr-agent`
-(pipx >= 1.5), `sudo okerr-agent init ...`, cron line in `/etc/cron.d/okerr-agent`.
+(pipx >= 1.5), `sudo okerr-agent setup ...`, cron line in `/etc/cron.d/okerr-agent`.
 
 ## What it sends
 

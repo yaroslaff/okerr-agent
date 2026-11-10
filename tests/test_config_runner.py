@@ -113,12 +113,12 @@ def test_run_core_unreachable(write_config, capsys):
     assert err.count("not reachable") == 1 and "nothing more was sent" in err
 
 
-def test_init(tmp_path, capsys):
+def test_setup(tmp_path, capsys):
     p = tmp_path / "x" / "agent.toml"
-    assert main(["init", "-c", str(p), "--project", "demo", "--secret", "s"]) == 0
+    assert main(["setup", "-c", str(p), "--project", "demo", "--secret", "s"]) == 0
     assert oct(p.stat().st_mode & 0o777) == "0o600"
     cfg = load(p)
     assert cfg.project == "demo" and cfg.prefix == "{hostname}:"
     assert [c.label for c in cfg.checks] == ["agent", "df", "la"]
-    assert main(["init", "-c", str(p)]) == 1  # exists
+    assert main(["setup", "-c", str(p)]) == 1  # exists
     assert main(["show", "-c", str(p)]) == 0
