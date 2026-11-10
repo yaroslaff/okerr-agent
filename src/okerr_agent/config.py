@@ -2,7 +2,8 @@
 
 Search order: -c PATH, $OKERR_AGENT_CONFIG, /etc/okerr/agent.toml,
 ~/.config/okerr/agent.toml. A check is enabled if its section exists:
-[checks.df], or [checks.run.<instance>] for checks with instances.
+[checks.df], or [checks.run.<instance>] for checks with instances;
+"enabled = false" in a section disables it (for [checks.run]: all instances).
 """
 
 import os
@@ -58,7 +59,16 @@ def find_path(explicit: str | None = None) -> Path:
                       f"({', '.join(str(p) for p in DEFAULT_PATHS)}, or -c / ${ENV})")
 
 
+def _enabled(section: str, settings: dict) -> bool:
+    """Take 'enabled' out of the settings (default true)."""
+    value = settings.pop("enabled", True)
+    if not isinstance(value, bool):
+        raise ConfigError(f"[{section}] enabled must be true or false, got {value!r}")
+    return value
+
+
 def build_checks(sections: dict) -> list[Check]:
+    """Enabled checks of the [checks] table (disabled ones are validated too)."""
     load_all()
     result = []
     for name, sect in sections.items():
@@ -67,6 +77,8 @@ def build_checks(sections: dict) -> list[Check]:
             raise ConfigError(f"unknown check [checks.{name}] (known: {', '.join(sorted(REGISTRY))})")
         if not isinstance(sect, dict):
             raise ConfigError(f"[checks.{name}] must be a table")
+        sect = dict(sect)
+        on = _enabled(f"checks.{name}", sect)
         try:
             if cls.multi:
                 if not sect:
@@ -74,9 +86,15 @@ def build_checks(sections: dict) -> list[Check]:
                 for inst, settings in sect.items():
                     if not isinstance(settings, dict):
                         raise ConfigError(f"[checks.{name}.{inst}] must be a table")
-                    result.append(cls(settings, instance=inst))
+                    settings = dict(settings)
+                    inst_on = _enabled(f"checks.{name}.{inst}", settings)
+                    check = cls(settings, instance=inst)
+                    if on and inst_on:
+                        result.append(check)
             else:
-                result.append(cls(sect))
+                check = cls(sect)
+                if on:
+                    result.append(check)
         except CheckError as e:
             raise ConfigError(f"[checks.{name}]: {e}") from None
     return result

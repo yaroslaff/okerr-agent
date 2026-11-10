@@ -122,3 +122,29 @@ def test_setup(tmp_path, capsys):
     assert [c.label for c in cfg.checks] == ["agent", "df", "la"]
     assert main(["setup", "-c", str(p)]) == 1  # exists
     assert main(["show", "-c", str(p)]) == 0
+
+
+def test_enabled(write_config):
+    cfg = load(write_config(BASE.format(url="x") + """
+[checks.agent]
+[checks.la]
+enabled = false
+period = 15
+[checks.run.a]
+command = "true"
+[checks.run.b]
+command = "true"
+enabled = false
+"""))
+    assert [c.label for c in cfg.checks] == ["agent", "run.a"]
+    cfg = load(write_config(BASE.format(url="x") + """
+[checks.run]
+enabled = false
+[checks.run.a]
+command = "true"
+"""))
+    assert cfg.checks == []
+    with pytest.raises(ConfigError, match="enabled must be true or false"):
+        load(write_config(BASE.format(url="x") + '[checks.la]\nenabled = "no"\n'))
+    with pytest.raises(ConfigError, match="must be int"):  # disabled checks are validated too
+        load(write_config(BASE.format(url="x") + '[checks.la]\nenabled = false\nperiod = "x"\n'))

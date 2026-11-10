@@ -51,9 +51,16 @@ timeout = 10                        # HTTP timeout, s
 [checks.agent]                      # a check is enabled if its section exists
 [checks.df]
 [checks.la]
+enabled = false                     # ... unless it has enabled = false
 [checks.run.nginx]                  # checks with instances: [checks.<check>.<instance>]
 command = "systemctl is-active --quiet nginx"
 ```
+
+Enable / disable a check: add / remove its section, or set `enabled = false` (keeps its
+settings; for `[checks.run]` disables all instances, for `[checks.run.<instance>]` one).
+Settings of disabled checks are still validated. When a check is disabled for good,
+delete its indicators in the core (or set maintenance), otherwise they expire and
+become ERR.
 
 The config has no limits (`max = 90` is rejected): limits are evaluated by the core.
 
@@ -64,12 +71,18 @@ The config has no limits (`max = 90` is rejected): limits are evaluated by the c
 | `df` | `df:<mount>` (`/` -> `root`, `/var/log` -> `var-log`) | numerical, % used (like df(1)), details: used / total / free | `max=85` | `mounts` (only these), `ignore_mount`, `ignore_device` (regex) |
 | `la` | `la` | numerical, load average | `max` = number of CPUs | `period` (1, 5, 15; default 5) |
 | `run` | `run:<instance>` | heartbeat: exit code 0 -> OK, else ERR with exit code and first output line; timeout -> ERR | - | `command` (required, shell), `timeout` (30) |
+| `ip` | `ip` | string, external IP; `dynamic`: a new value is notified (`value` event), status stays OK | `dynamic=true` | `url` (default `https://checkip.amazonaws.com`), `timeout` (10) |
+
+`ip` asks a third party service (one GET, User-Agent `okerr-agent/<version>`); the answer
+must be an IP address. Through an HTTP proxy (`https_proxy`) the service sees the proxy's
+address. To get an ERR instead of a notification on change, switch the indicator in the
+core to `autoinit` (reference = first IP). It is disabled in the `setup` template.
 
 `df` reports real filesystems only (block devices `/dev/...`, not loop devices, not
 `/snap`, `/run`, `/sys`, `/proc`, `/dev`), one per device (bind mounts once).
 
 Planned: `mem`, `uptime` (reboot: numerical `diffmin=0`), `opentcp` (listening ports:
-string with autoinit), `backups`, `dirsize`, `client_ip` (string dynamic), `traffic`.
+string with autoinit), `backups`, `dirsize`, `traffic`.
 
 ## Writing a check
 One file `src/okerr_agent/checks/<name>.py`:

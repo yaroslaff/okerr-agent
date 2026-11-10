@@ -82,3 +82,35 @@ def test_agent():
     assert agent.run(Context("h", checks_run=3))[0].value == "OK"
     r = agent.run(Context("h", errors=["df: boom"]))[0]
     assert r.value == "ERR" and r.details == "df: boom"
+
+
+@pytest.fixture
+def ip_service():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    answer = {"text": "203.0.113.7\n"}
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(answer["text"].encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}/", answer
+    srv.shutdown()
+
+
+def test_ip(ip_service):
+    url, answer = ip_service
+    r = REGISTRY["ip"]({"url": url}).run(ctx())[0]
+    assert (r.name, r.value, r.type, r.params) == ("ip", "203.0.113.7", "string", {"dynamic": True})
+    answer["text"] = "<html>blocked</html>"
+    with pytest.raises(CheckError, match="not an IP"):
+        REGISTRY["ip"]({"url": url}).run(ctx())
+    with pytest.raises(CheckError):
+        REGISTRY["ip"]({"url": "http://127.0.0.1:1/", "timeout": 2}).run(ctx())

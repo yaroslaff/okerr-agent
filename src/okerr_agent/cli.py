@@ -37,8 +37,9 @@ prefix = "{{hostname}}:"
 # match how often the agent runs (e.g. period 5m for cron every 5 minutes).
 # policy = "agent"
 
-# A check is enabled if its section exists. Limits (e.g. max disk usage) are not set
-# here: the agent sends built-in initial limits once, then they are tuned in the core.
+# A check is enabled if its section exists ("enabled = false" disables it).
+# Limits (e.g. max disk usage) are not set here: the agent sends built-in initial
+# limits once, then they are tuned in the core.
 
 [checks.agent]
 
@@ -47,6 +48,11 @@ prefix = "{{hostname}}:"
 
 [checks.la]
 # period = 5                      # 1, 5 or 15 minutes
+
+# external IP from a third party service (a change is notified)
+[checks.ip]
+enabled = false
+# url = "https://checkip.amazonaws.com"
 
 # [checks.run.nginx]
 # command = "systemctl is-active --quiet nginx"
@@ -86,6 +92,7 @@ def cmd_list(args) -> int:
     for name in sorted(REGISTRY):
         cls = REGISTRY[name]
         inst = f"  [checks.{name}.<instance>]" if cls.multi else f"  [checks.{name}]"
+        inst += "  (enabled = false to disable)"
         print(f"{name:8} {cls.description}")
         print(f"{'':8}{inst}")
         for pname, p in cls.params.items():
@@ -106,7 +113,7 @@ def cmd_show(args) -> int:
             if o.error:
                 print(f"{o.check.label:12} ERROR {o.error}")
             for r in o.results:
-                print(f"{cfg.full_name(r.name):30} {r.value:>8}  {r.type:10} {r.details}")
+                print(f"{cfg.full_name(r.name):30} {r.value:>15}  {r.type:10} {r.details}")
     return EXIT_PARTIAL if any(o.error for o in outcomes) else EXIT_OK
 
 
