@@ -31,3 +31,5 @@ Documentation: [doc/agent.md](doc/agent.md)
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 ```
+
+Cheatsheet (all components): `~/repo/okerr/core/doc/cheatsheet.md`.
