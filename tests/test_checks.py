@@ -44,6 +44,7 @@ def test_df_filesystems(tmp_path):
         "proc /proc proc rw 0 0\n"
         "tmpfs /run tmpfs rw 0 0\n"
         "/dev/loop0 /snap/core squashfs ro 0 0\n"
+        f"/dev/sdc1 {mounts} ext4 rw 0 0\n"           # a mounted file (containers)
         "/dev/sda1 /srv/bind ext4 rw 0 0\n"           # same device: bind mount
         "/dev/sdb1 /media/my\\040disk ext4 rw 0 0\n")  # escaped space
     assert Df().filesystems(str(mounts)) == ["/", "/media/my disk"]

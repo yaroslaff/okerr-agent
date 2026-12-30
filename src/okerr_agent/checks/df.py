@@ -68,6 +68,8 @@ class Df(Check):
                 continue
             if ign_mount and ign_mount.search(mp):
                 continue
+            if os.path.isfile(mp):  # containers: /etc/hostname and others are mounted files
+                continue
             if dev in seen_dev:  # bind mounts / btrfs subvolumes: report a device once
                 continue
             seen_dev.add(dev)
