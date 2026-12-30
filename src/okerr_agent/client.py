@@ -1,10 +1,14 @@
-"""Sending values to okerr core: POST /api/update/{project}/{indicator} (see core doc/api.md)."""
+"""Requests to okerr core: POST /api/update/{project}/{indicator}, GET /api/ping/{project}
+(core doc/api.md)."""
+
+from __future__ import annotations
 
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import __version__
 from .check import Result
 from .config import Config
 
@@ -15,29 +19,55 @@ class SendError(Exception):
         self.fatal = fatal  # core not reachable: do not try the other indicators
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would repeat POST as GET, and send the token to another server."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def request(url: str, path: str, secret: str, timeout: float, fields: dict | None = None) -> dict:
+    headers = {"User-Agent": f"okerr-agent/{__version__}"}
+    if secret:
+        headers["Authorization"] = f"Bearer {secret}"
+    data = None if fields is None else urllib.parse.urlencode(fields).encode()
+    try:
+        req = urllib.request.Request(url + path, data=data, headers=headers)
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as resp:
+            answer = json.loads(resp.read())
+        if not isinstance(answer, dict):
+            raise ValueError
+        return answer
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308):
+            raise SendError(f"{url} redirects to {e.headers.get('Location')}: change url", fatal=True) from None
+        try:
+            msg = json.loads(e.read())["error"]
+        except (ValueError, LookupError, TypeError, OSError):
+            msg = e.reason
+        raise SendError(f"HTTP {e.code} {msg}") from None
+    except OSError as e:  # URLError, timeouts
+        raise SendError(f"core not reachable at {url}: {getattr(e, 'reason', e)}", fatal=True) from None
+    except ValueError:  # bad address, not JSON
+        raise SendError(f"{url} is not an okerr server", fatal=True) from None
+
+
 def send(cfg: Config, result: Result) -> dict:
     """Send one value. Returns core response {result, status, changed, created, ...}."""
     name = cfg.full_name(result.name)
     fields = {"value": result.value, "details": result.details, "type": result.type,
               "description": result.description}
-    if cfg.secret:
-        fields["secret"] = cfg.secret
     if cfg.policy:
         fields["policy"] = cfg.policy
     for k, v in result.params.items():  # initial limits, used only on autocreate
         fields[f"param.{k}"] = str(v)
-    url = (f"{cfg.url}/api/update/{urllib.parse.quote(cfg.project, safe='')}/"
-           f"{urllib.parse.quote(name, safe='')}")
-    req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode(), method="POST")
+    path = f"/api/update/{urllib.parse.quote(cfg.project, safe='')}/{urllib.parse.quote(name, safe='')}"
     try:
-        with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
-            return json.loads(resp.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        try:
-            msg = json.loads(e.read()).get("error", "")
-        except ValueError:
-            msg = ""
-        raise SendError(f"{name}: HTTP {e.code} {msg or e.reason}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        reason = getattr(e, "reason", e)
-        raise SendError(f"core not reachable at {cfg.url}: {reason}", fatal=True) from None
+        return request(cfg.url, path, cfg.secret, cfg.timeout, fields)
+    except SendError as e:
+        raise e if e.fatal else SendError(f"{name}: {e}") from None
+
+
+def ping(url: str, project: str, secret: str, timeout: float = 10) -> dict:
+    """Are the project and the token right: {project, prefix, disabled}."""
+    return request(url, f"/api/ping/{urllib.parse.quote(project, safe='')}", secret, timeout)

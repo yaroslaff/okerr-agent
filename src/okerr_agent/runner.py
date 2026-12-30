@@ -1,9 +1,13 @@
 """Running checks: errors of one check do not stop the others."""
 
+from __future__ import annotations
+
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from .check import Check, Context, Result
+from .config import ConfigError
 
 log = logging.getLogger(__name__)
 
@@ -16,23 +20,38 @@ class Outcome:
 
 
 def select(checks: list[Check], names: list[str] | None) -> list[Check]:
-    """Filter by names: 'run' (all instances) or 'run.nginx' (one)."""
+    """Filter by names: 'run' (all instances), 'run.nginx' (one), 'mailq' (a script)."""
     if not names:
         return checks
-    return [c for c in checks if c.name in names or c.label in names]
+    result = [c for c in checks if c.name in names or c.label in names]
+    unknown = set(names) - {c.name for c in result} - {c.label for c in result}
+    if unknown:
+        raise ConfigError(f"no such enabled check or script: {', '.join(sorted(unknown))}"
+                          " (see 'okerr-agent list')")
+    return result
 
 
-def collect(checks: list[Check], hostname: str) -> list[Outcome]:
-    ctx = Context(hostname=hostname)
-    outcomes = []
-    for c in sorted(checks, key=lambda c: c.last):  # 'last' checks (agent) at the end
+def collect(checks: list[Check], ctx: Context) -> Iterator[Outcome]:
+    """Run the checks one by one. The caller may add its errors to ctx.errors meanwhile:
+    the 'agent' check is the last one and reports them."""
+    names = {"agent"}
+    for c in sorted(checks, key=lambda c: c.last):
+        error = ""
         try:
             results = c.run(ctx)
-            ctx.checks_run += 1
-            outcomes.append(Outcome(c, results))
         except Exception as e:  # noqa: BLE001 - a broken check must not stop the others
             log.debug("check %s failed", c.label, exc_info=True)
-            msg = f"{c.label}: {e}"
-            ctx.errors.append(msg)
-            outcomes.append(Outcome(c, [], msg))
-    return outcomes
+            results = getattr(e, "results", [])
+            error = f"{c.label}: {e}"
+        good = []
+        for r in results:
+            if r.name in names and not c.last:
+                error = error or f"{c.label}: name {r.name} is already used"
+            else:
+                names.add(r.name)
+                good.append(r)
+        if error:
+            ctx.errors.append(error)
+        else:
+            ctx.checks_run += 1
+        yield Outcome(c, good, error)

@@ -11,7 +11,7 @@ def ctx():
 
 
 def test_registry():
-    assert {"agent", "df", "la", "run"} <= set(REGISTRY)
+    assert {"agent", "df", "la", "mem", "run", "uptime"} <= set(REGISTRY)
 
 
 def test_param_convert():
@@ -27,7 +27,7 @@ def test_configure():
         Df({"max": 90})
     with pytest.raises(CheckError, match="required"):
         REGISTRY["run"]({}, instance="x")
-    assert REGISTRY["la"]({}).cfg == {"period": 5}
+    assert REGISTRY["la"]({}).cfg == {"period": 15}
 
 
 def test_mount_name():
@@ -124,3 +124,19 @@ def test_ip(ip_service):
         REGISTRY["ip"]({"url": url}).run(ctx())
     with pytest.raises(CheckError):
         REGISTRY["ip"]({"url": "http://127.0.0.1:1/", "timeout": 2}).run(ctx())
+
+
+def test_mem(tmp_path):
+    from okerr_agent.checks.mem import read_meminfo
+    p = tmp_path / "meminfo"
+    p.write_text("MemTotal:  1000 kB\nHugePages_Total:  3\n")
+    assert read_meminfo(str(p)) == {"MemTotal": 1024000, "HugePages_Total": 3}
+    (r,) = REGISTRY["mem"]().run(ctx())
+    assert 0 < float(r.value) <= 100 and r.params == {"min": 10} and "available" in r.details
+
+
+def test_uptime():
+    from okerr_agent.checks.uptime import text
+    assert text(90061) == "1d 1h 1m" and text(120) == "0h 2m"
+    (r,) = REGISTRY["uptime"]().run(ctx())
+    assert int(r.value) > 0 and r.params == {"diffmin": 0}

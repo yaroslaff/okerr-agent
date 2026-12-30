@@ -1,29 +1,70 @@
 # okerr agent
 
-Small Linux client for okerr: runs basic host checks (disk usage, load average,
-commands) and reports them to okerr core as passive indicators. No dependencies
-(Python 3.11+ standard library only).
+Small Linux client for [okerr](https://dev.okerr.com) monitoring: every hour it checks the
+host (disk usage, load, memory, reboots) and runs your own scripts, then sends the results.
+No process between the runs. Python 3.9+, no dependencies (`tomli` on Python before 3.11).
 
 ## Install
 
 ```sh
-pipx install okerr-agent              # or from a checkout: pipx install ./agent
-okerr-agent setup --url https://okerr.example.com --project myproj --secret S
-okerr-agent show                      # what would be sent
-okerr-agent run                       # send once
-crontab -e                            # */5 * * * * /path/to/okerr-agent run -q
+sudo pipx install --global git+https://github.com/yaroslaff/okerr-agent
+sudo okerr-agent setup
 ```
 
-System wide (config in `/etc/okerr/agent.toml`): `sudo pipx install --global okerr-agent`
-(pipx >= 1.5), `sudo okerr-agent setup ...`, cron line in `/etc/cron.d/okerr-agent`.
+`setup` asks the project ID and the token (web UI: Projects, "Agents and tokens"; or
+`-i ID -s TOKEN`), checks them on the server, sends the first results and starts a systemd
+timer. Indicators appear in okerr by themselves: `web1:la`, `web1:df:root`, ...
 
-## What it sends
+pipx before 1.5 (Ubuntu 22.04 and 24.04, Debian 12) has no `--global`, the same for it:
 
-Indicators `<hostname>:<check>`, e.g. `web1:df:root`, `web1:la`, `web1:run:nginx`,
-`web1:agent`. They are created automatically on the first run with built-in initial
-limits (e.g. disk usage `max=85`); limits, period, retries are then managed in the core.
+```sh
+sudo PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install git+https://github.com/yaroslaff/okerr-agent
+```
 
-Documentation: [doc/agent.md](doc/agent.md)
+Python older than 3.9 (Ubuntu 20.04): `uv` brings its own Python:
+
+```sh
+sudo UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_INSTALL_DIR=/opt/uv/python \
+  uv tool install --managed-python --python 3.12 git+https://github.com/yaroslaff/okerr-agent
+```
+
+## Checks
+
+```sh
+okerr-agent list                     # what is enabled
+sudo okerr-agent enable ip           # creates /etc/okerr/agent.d/ip.toml with all settings
+sudo okerr-agent disable la          # settings are kept
+sudo okerr-agent show                # run now, print, send nothing
+```
+
+Limits (e.g. disk usage 85%) are changed in okerr, not here.
+
+## Your scripts
+
+Put an executable file (or a symlink) into `/etc/okerr/scripts/`. Exit code 0 is OK:
+
+```sh
+#!/bin/sh
+systemctl is-active nginx
+```
+
+or print a number, with an initial limit:
+
+```sh
+#!/bin/sh
+echo "VALUE: $(find /var/spool/postfix/deferred -type f | wc -l)"
+echo "MAX: 100"
+```
+
+The indicator is `web1:<file name>`. Try it: `sudo okerr-agent show mailq`. One script may
+give several indicators, see [doc/agent.md](doc/agent.md).
+
+## Remove
+
+```sh
+sudo okerr-agent remove              # stops the timer; /etc/okerr stays
+sudo pipx uninstall --global okerr-agent
+```
 
 ## Development
 
@@ -31,5 +72,3 @@ Documentation: [doc/agent.md](doc/agent.md)
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 ```
-
-Cheatsheet (all components): `~/repo/okerr/core/doc/cheatsheet.md`.

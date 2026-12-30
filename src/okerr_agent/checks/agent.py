@@ -8,6 +8,7 @@ from ..check import Check, Context, Result, register
 class Agent(Check):
     name = "agent"
     description = "Heartbeat of the agent: ERR if any check failed to run"
+    default = True
     last = True
 
     def run(self, ctx: Context) -> list[Result]:

@@ -1,16 +1,13 @@
 """run: run a command, OK if exit code is 0."""
 
-import subprocess
-
-from ..check import Check, Context, Param, Result, register, safe_name
-
-MAX_OUTPUT = 200
+from ..check import Check, CheckError, Context, Param, Result, register, safe_name
+from ..process import execute, first_line
 
 
 @register
 class Run(Check):
     name = "run"
-    description = "Run a command: OK if exit code is 0 (instances: [checks.run.<name>])"
+    description = "Run a command: OK if exit code is 0 (sections [<name>] in run.toml)"
     multi = True
     params = {
         "command": Param(str, None, "shell command", required=True),
@@ -22,13 +19,10 @@ class Run(Check):
         cmd = self.cfg["command"]
         base = dict(name=name, type="heartbeat", description=f"Command: {cmd}")
         try:
-            p = subprocess.run(cmd, shell=True, capture_output=True, text=True,
-                               timeout=self.cfg["timeout"])
-        except subprocess.TimeoutExpired:
-            return [Result(value="ERR", details=f"timeout after {self.cfg['timeout']}s", **base)]
-        output = (p.stdout.strip() or p.stderr.strip()).splitlines()
-        first = output[0][:MAX_OUTPUT] if output else ""
-        if p.returncode == 0:
-            return [Result(value="OK", details=first, **base)]
-        details = f"exit code {p.returncode}" + (f": {first}" if first else "")
-        return [Result(value="ERR", details=details, **base)]
+            code, out, err = execute(cmd, self.cfg["timeout"])
+        except CheckError as e:  # timeout
+            return [Result(value="ERR", details=str(e), **base)]
+        line = first_line(out, err)
+        if code == 0:
+            return [Result(value="OK", details=line, **base)]
+        return [Result(value="ERR", details=f"exit code {code}" + (f": {line}" if line else ""), **base)]

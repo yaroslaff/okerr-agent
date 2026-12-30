@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "okerr-agent"
 dynamic = ["version"]
-description = "okerr agent: basic host checks (disk, load, commands) reported to okerr core"
+description = "okerr agent: host checks and scripts (disk, load, memory) reported to okerr core"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.9"
 license = "MIT"
-dependencies = []
+dependencies = ['tomli>=1.1; python_version < "3.11"']
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

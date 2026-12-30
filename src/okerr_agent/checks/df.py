@@ -43,6 +43,7 @@ def read_mounts(path: str = "/proc/mounts") -> list[tuple[str, str, str]]:
 class Df(Check):
     name = "df"
     description = "Disk usage of mounted filesystems, % (one indicator per filesystem)"
+    default = True
     params = {
         "mounts": Param(list, [], "only these mount points (empty: all real filesystems)"),
         "ignore_mount": Param(str, r"^/(snap|run|sys|proc|dev)(/|$)", "skip mount points matching regex"),

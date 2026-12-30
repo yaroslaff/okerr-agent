@@ -9,8 +9,9 @@ from ..check import Check, CheckError, Context, Param, Result, register
 class La(Check):
     name = "la"
     description = "Load average (initial limit: number of CPUs)"
+    default = True
     params = {
-        "period": Param(int, 5, "load average period, minutes: 1, 5 or 15"),
+        "period": Param(int, 15, "load average period, minutes: 1, 5 or 15"),
     }
 
     def run(self, ctx: Context) -> list[Result]:

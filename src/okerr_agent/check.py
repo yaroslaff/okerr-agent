@@ -7,6 +7,8 @@ a check only provides built-in initial limits, sent once when the core autocreat
 the indicator; after that they are managed in the core.
 """
 
+from __future__ import annotations
+
 import re
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -17,6 +19,14 @@ LIMITS = {"min", "max", "diffmin", "diffmax"}  # core numerical params, not agen
 
 class CheckError(Exception):
     """Check cannot produce a result (bad parameters, missing data)."""
+
+
+class PartialError(CheckError):
+    """Some results are good: they are sent, the error is reported too."""
+
+    def __init__(self, message: str, results: list[Result]):
+        super().__init__(message)
+        self.results = results
 
 
 @dataclass
@@ -68,7 +78,9 @@ class Context:
 class Check:
     name: ClassVar[str] = ""
     description: ClassVar[str] = ""
-    # several configured instances: [checks.<name>.<instance>] (e.g. run.nginx)
+    # enabled by 'setup'
+    default: ClassVar[bool] = False
+    # several configured instances: sections [<instance>] in its file (e.g. run.nginx)
     multi: ClassVar[bool] = False
     # run after the other checks (e.g. "agent" reports their errors)
     last: ClassVar[bool] = False
