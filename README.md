@@ -11,9 +11,12 @@ sudo pipx install --global git+https://github.com/yaroslaff/okerr-agent
 sudo okerr-agent setup
 ```
 
-`setup` asks the project ID and the token (web UI: Projects, "Agents and tokens"; or
-`-i ID -s TOKEN`), checks them on the server, sends the first results and starts a systemd
-timer. Indicators appear in okerr by themselves: `web1:la`, `web1:df:root`, ...
+`setup` asks the project ID (web UI: Projects, "Agents"; or `-i ID`), sends a request to the project and shows a code.
+Approve the request with the same code in the web UI. Then the agent sends the first results and starts a systemd timer.
+Indicators appear in okerr by themselves: `web1:la`, `web1:df:root`, ... The server may send values only
+for its own prefix (`web1:`).
+
+For scripts: with a token from the web UI (`setup -i ID -s TOKEN`) no approval is needed.
 
 pipx before 1.5 (Ubuntu 22.04 and 24.04, Debian 12) has no `--global`, the same for it:
 

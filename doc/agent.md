@@ -19,7 +19,7 @@ expire after `period + patience` of their policy (default: 1 hour + 20 minutes).
 ## Commands
 | Command | Description |
 |---|---|
-| `okerr-agent setup [-i ID] [-s TOKEN] [-p PREFIX] [--url URL]` | connect the host to a project, see below |
+| `okerr-agent setup [-i ID] [-s TOKEN] [-p PREFIX] [--url URL] [--no-wait]` | connect the host to a project, see below |
 | `okerr-agent list` (`l`) | checks and scripts: `+` enabled, `-` disabled; `-v`: parameters |
 | `okerr-agent enable CHECK...` (`en`) | create `agent.d/<check>.toml` with all settings and their defaults, or turn it on again |
 | `okerr-agent disable CHECK...` (`dis`) | `enabled = false` in its file, settings are kept |
@@ -32,15 +32,19 @@ Options: `-c CONFIG`, `-v` (debug). Exit codes: 0 ok, 1 config error, 2 some che
 sends failed, 3 another run is in progress.
 
 ### setup
-1. Asks the project ID and the token, if they are neither given nor in the config. `-s` stays in
-   the shell history; the question does not.
-2. Checks them: `GET /api/ping/{project}`. Refused: nothing is changed.
+1. Asks the project ID, if it is neither given nor in the config.
+2. A token given (`-s`) or in the config: checks it, `GET /api/ping/{project}`. Without a token that works the
+   agent makes its own one and sends a request, `POST /api/join/{project}`: it shows a code, the owner of the project
+   approves the request with this code in the web UI (Projects, "Agents"). The token is good only for the prefix of this
+   server. Refused: nothing is changed.
 3. Writes `agent.toml`, enables the default checks that have no file yet, creates `scripts/`.
-4. Sends the first results.
+4. Waits for approval up to 10 minutes (not with `--no-wait` or without a terminal) and sends the first results.
+   Approved later: they come with the hourly run. A request is kept for a day; `setup` again repeats it with the same code.
 5. root: creates and starts `okerr-agent.timer` (2 minutes after boot, then every hour).
    Without root, without systemd or with `-c`: prints a line for crontab.
 
-Run again, it changes only what is given (`setup -p db1:`), everything else and comments stay.
+Run again, it changes only what is given (`setup -p db1:`), everything else and comments stay. Another prefix needs a new
+request, if the token is not good for it. `-s` stays in the shell history.
 
 The prefix is `<short host name>:`, saved in the config: a renamed host keeps its indicators.
 A token with a prefix (for a server that is not trusted) sets this prefix.

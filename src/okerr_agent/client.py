@@ -14,8 +14,9 @@ from .config import Config
 
 
 class SendError(Exception):
-    def __init__(self, message: str, fatal: bool = False):
+    def __init__(self, message: str, fatal: bool = False, code: int = 0):
         super().__init__(message)
+        self.code = code    # HTTP status
         self.fatal = fatal  # core not reachable: do not try the other indicators
 
 
@@ -45,7 +46,7 @@ def request(url: str, path: str, secret: str, timeout: float, fields: dict | Non
             msg = json.loads(e.read())["error"]
         except (ValueError, LookupError, TypeError, OSError):
             msg = e.reason
-        raise SendError(f"HTTP {e.code} {msg}") from None
+        raise SendError(f"HTTP {e.code} {msg}", code=e.code) from None
     except OSError as e:  # URLError, timeouts
         raise SendError(f"core not reachable at {url}: {getattr(e, 'reason', e)}", fatal=True) from None
     except ValueError:  # bad address, not JSON
@@ -66,6 +67,12 @@ def send(cfg: Config, result: Result) -> dict:
         return request(cfg.url, path, cfg.secret, cfg.timeout, fields)
     except SendError as e:
         raise e if e.fatal else SendError(f"{name}: {e}") from None
+
+
+def join(url: str, project: str, secret: str, prefix: str, timeout: float = 10) -> dict:
+    """Ask the project to accept this token for this prefix: {status: "waiting" | "approved", code}."""
+    return request(url, f"/api/join/{urllib.parse.quote(project, safe='')}", secret, timeout,
+                   {"prefix": prefix, "version": __version__})
 
 
 def ping(url: str, project: str, secret: str, timeout: float = 10) -> dict:

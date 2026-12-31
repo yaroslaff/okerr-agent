@@ -12,21 +12,23 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import getpass
 import json
 import logging
 import os
 import random
 import re
+import secrets
 import shutil
+import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from . import __version__, systemd
 from .check import REGISTRY, Context, safe_name
 from .checks import load_all
-from .client import SendError, ping, send
+from .client import SendError, join, ping, send
 from .config import (DEFAULT_PATHS, ConfigError, check_safe, checks_dir, disable, enable, find_path,
                      hostname, load, load_checks, read_toml, scripts_dir, set_values, write)
 from .runner import collect, select
@@ -35,6 +37,9 @@ from .scripts import candidates
 EXIT_OK, EXIT_ERROR, EXIT_PARTIAL, EXIT_LOCKED = 0, 1, 2, 3
 
 DEFAULT_URL = "https://dev.okerr.com"
+
+OWN_TOKEN = re.compile(r"okt_[A-Za-z0-9_-]{40,}$")  # made by the agent, not by the web UI
+WAIT_APPROVAL, WAIT_STEP = 600, 3  # seconds
 
 TEMPLATE = """\
 # okerr agent: connection. Checks: agent.d/, your scripts: scripts/
@@ -201,11 +206,11 @@ def run(cfg, names=None, quiet=False) -> int:
 
 # ---------- setup ----------
 
-def ask(question: str, secret: bool = False) -> str:
+def ask(question: str) -> str:
     if not sys.stdin.isatty():
         raise ConfigError(f"{question}: not given (see 'okerr-agent setup --help')")
     try:
-        answer = (getpass.getpass if secret else input)(f"{question}: ").strip()
+        answer = input(f"{question}: ").strip()
     except EOFError:
         answer = ""
     if not answer:
@@ -221,8 +226,74 @@ def executable() -> str:
     return exe
 
 
+def check_prefix(prefix: str) -> str:
+    fixed = re.sub(r"\{(hostname|fqdn)\}", "", prefix)
+    if safe_name(fixed) != fixed:
+        raise ConfigError(f"bad prefix {prefix!r} (allowed: A-Z a-z 0-9 _ . : -)")
+    return prefix
+
+
+def connect(url: str, project: str, given: str, old: str, prefix: str, old_prefix: str) -> tuple[str, str, str]:
+    """(token, prefix, code): code of the request to connect, "" if the server knows the token.
+
+    given: token from the command line, old: from the config. If neither works, the agent makes its
+    own token and asks the project to accept it.
+    """
+    secret = given or old
+    default = check_prefix(prefix or old_prefix or safe_name(hostname()) + ":")
+    if secret:
+        try:
+            answer = ping(url, project, secret)
+        except SendError as e:
+            if given or e.code != 403:
+                raise ConfigError(f"{e}. Nothing was changed") from None
+        else:
+            if answer.get("disabled"):
+                print("warning: the project is disabled, okerr does not accept values", file=sys.stderr)
+            only = answer.get("prefix") or ""
+            result = prefix or old_prefix or only or default
+            if result.replace("{hostname}", hostname()).startswith(only):
+                return secret, check_prefix(result), ""
+            if given:
+                raise ConfigError(f"this token is only for the prefix {only}, not {result}: use -p {only}")
+    if not OWN_TOKEN.match(old) or (prefix and prefix != old_prefix):
+        old = "okt_" + secrets.token_urlsafe(32)
+    if not default.endswith(":"):  # the server gives rights for a whole branch of names
+        default += ":"
+    try:
+        answer = join(url, project, old, default.replace("{hostname}", hostname()).replace("{fqdn}", socket.getfqdn()))
+    except SendError as e:
+        raise ConfigError(f"{e}. Nothing was changed") from None
+    return old, default, "" if answer.get("status") == "approved" else str(answer.get("code"))
+
+
+def wait_approval(url: str, project: str, secret: str, code: str, no_wait: bool) -> bool:
+    """False: not approved yet. The hourly run goes on trying, nothing has to be done here again."""
+    print(f"Approve this server in the web UI: {url}/projects, Agents. The code must be the same: {code}\n"
+          "No request there? Check the project ID. A request is kept for a day, then run setup again.")
+    if no_wait or not sys.stdin.isatty():
+        return False
+    print("Waiting for approval... (Ctrl+C: do not wait, values will be sent by the hourly run)", flush=True)
+    end = time.monotonic() + WAIT_APPROVAL
+    try:
+        while time.monotonic() < end:
+            time.sleep(WAIT_STEP)
+            try:
+                ping(url, project, secret)
+            except SendError as e:
+                if e.code == 403 and "waiting" not in str(e):
+                    raise ConfigError("the request was rejected in the web UI") from None
+                continue
+            print("approved\n")
+            return True
+        print("not approved yet")
+    except KeyboardInterrupt:
+        print()
+    return False
+
+
 def cmd_setup(args) -> int:
-    """Nothing is written until the server confirms the project and the token."""
+    """Nothing is written until the server confirms the project and the token, or accepts the request."""
     root = os.geteuid() == 0
     explicit = args.config or os.environ.get("OKERR_AGENT_CONFIG")
     path = Path(explicit).expanduser() if explicit else DEFAULT_PATHS[0 if root else 1]
@@ -239,21 +310,10 @@ def cmd_setup(args) -> int:
 
     url = (args.url or old.get("url") or DEFAULT_URL).rstrip("/")
     project = args.id or old.get("project") or ask("Project ID")
-    secret = args.secret or old.get("secret") or ask("Token of the project (web UI: Projects, Agents and tokens)", True)
     if re.match(r"http://(?!127\.|localhost|\[::1\])", url):
         print("warning: http, the token is sent without encryption", file=sys.stderr)
-    try:
-        answer = ping(url, project, secret)
-    except SendError as e:
-        raise ConfigError(f"{e}. Nothing was changed") from None
-    if answer.get("disabled"):
-        print("warning: the project is disabled, okerr does not accept values", file=sys.stderr)
-    only = answer.get("prefix") or ""
-    prefix = args.prefix or old.get("prefix") or only or safe_name(hostname()) + ":"
-    if not prefix.replace("{hostname}", hostname()).startswith(only):
-        raise ConfigError(f"this token is only for the prefix {only}, not {prefix}: use -p {only}")
-    if safe_name(re.sub(r"\{(hostname|fqdn)\}", "", prefix)) != re.sub(r"\{(hostname|fqdn)\}", "", prefix):
-        raise ConfigError(f"bad prefix {prefix!r} (allowed: A-Z a-z 0-9 _ . : -)")
+    secret, prefix, request = connect(url, project, args.secret, old.get("secret", ""),
+                                      args.prefix or "", old.get("prefix", ""))
 
     path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     values = {"url": url, "project": project, "secret": secret, "prefix": prefix}
@@ -266,9 +326,12 @@ def cmd_setup(args) -> int:
     scripts_dir(path).mkdir(mode=0o755, exist_ok=True)
     print(f"checks: {checks_dir(path)}, your scripts: {scripts_dir(path)}\n")
 
-    args.config, args.checks, args.quiet = str(path), None, False
-    code = cmd_run(args)
-    print()
+    approved = not request or wait_approval(url, project, secret, request, args.no_wait)
+    code = EXIT_OK
+    if approved:
+        args.config, args.checks, args.quiet = str(path), None, False
+        code = cmd_run(args)
+        print()
     if use_systemd:
         systemd.install(exe)
         print(f"runs every hour: {systemd.TIMER} (systemctl list-timers okerr-agent)")
@@ -323,7 +386,8 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("setup", parents=[common],
                        help="connect this host to a project, run every hour; again: change only what is given")
     c.add_argument("-i", "--id", metavar="TEXTID", help="project ID (default: asks)")
-    c.add_argument("-s", "--secret", metavar="TOKEN", help="token of the project (default: asks)")
+    c.add_argument("-s", "--secret", metavar="TOKEN", help="token from the web UI; default: makes its own, approve the server in the web UI")
+    c.add_argument("--no-wait", action="store_true", help="do not wait for approval")
     c.add_argument("-p", "--prefix", help="prefix of indicators (default: 'HOSTNAME:')")
     c.add_argument("--url", help=f"okerr server (default {DEFAULT_URL})")
     c.set_defaults(func=cmd_setup)

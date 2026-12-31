@@ -172,9 +172,10 @@ def core():
         refuse = set()
         ping = {"project": "demo", "prefix": "", "disabled": False}
         pings = []
+        joins = []
 
     core = Core()
-    core.received, core.pings = [], []
+    core.received, core.pings, core.joins = [], [], []
 
     class H(BaseHTTPRequestHandler):
         def answer(self, code, data):
@@ -187,11 +188,18 @@ def core():
 
         def do_GET(self):
             core.pings.append((self.path, self.headers["Authorization"]))
-            self.answer(*((200, core.ping) if core.ping else (403, {"error": "wrong project or token"})))
+            if isinstance(core.ping, list):  # answers one after another, texts are errors
+                now = core.ping.pop(0)
+            else:
+                now = core.ping or "wrong project or token"
+            self.answer(*((403, {"error": now}) if isinstance(now, str) else (200, now)))
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"])).decode()
             name = unquote(self.path).split("/")[-1]
+            if self.path == "/api/join/demo":
+                core.joins.append((self.headers["Authorization"][7:], parse_qs(body)["prefix"][0]))
+                return self.answer(200, {"status": "waiting", "code": "3FA9-12BC"})
             assert self.path.startswith("/api/update/demo/") and self.headers["User-Agent"].startswith("okerr-agent/")
             if name in core.refuse:
                 return self.answer(403, {"error": "limit"})
@@ -301,13 +309,50 @@ def test_setup_refused(setup, core, capsys):
 
 
 def test_setup_asks(setup, monkeypatch, capsys):
-    assert setup("-i", "demo") == 1  # no terminal
-    assert "Token" in capsys.readouterr().err
+    assert setup("-s", "okt_2") == 1  # no terminal
+    assert "Project ID" in capsys.readouterr().err
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda q: "demo")
-    monkeypatch.setattr("getpass.getpass", lambda q: "okt_2")
-    assert setup() == 0
+    assert setup("-s", "okt_2") == 0
     assert load(setup.path).secret == "okt_2"
+
+
+def test_setup_request(setup, core, monkeypatch, capsys):
+    """Without a token: the agent makes its own, somebody approves it in the web UI."""
+    waits = []
+    monkeypatch.setattr(cli.time, "sleep", waits.append)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    good = {"project": "demo", "prefix": "web1:", "disabled": False}
+    core.ping = ["waiting for approval in the web UI", good]
+    assert setup("-i", "demo") == 0
+    cfg = load(setup.path)
+    assert core.joins == [(cfg.secret, "web1:")] and cli.OWN_TOKEN.match(cfg.secret) and len(waits) == 2
+    out = capsys.readouterr().out
+    assert "3FA9-12BC" in out and cfg.secret not in out and core.received
+    # connected: nothing new is asked
+    core.ping = good
+    assert setup() == 0 and len(core.joins) == 1
+    # another prefix: another token
+    core.ping = [good, "waiting", {**good, "prefix": "db:"}]
+    assert setup("-p", "db") == 0
+    assert load(setup.path).prefix == "db:" and core.joins[1] == (load(setup.path).secret, "db:")
+    assert core.joins[1][0] != core.joins[0][0]
+
+
+def test_setup_request_later(setup, core, monkeypatch, capsys):
+    core.ping = "waiting for approval in the web UI"
+    assert setup("-i", "demo") == 0  # no terminal: does not wait
+    token = load(setup.path).secret
+    assert core.received == [] and "every hour" in capsys.readouterr().out
+    assert setup("--no-wait") == 0
+    assert core.joins == [(token, "web1:")] * 2  # the same request
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    core.ping = ["waiting", "wrong project or token"]
+    assert setup() == 1 and "rejected" in capsys.readouterr().err
+    # a token given by hand is never replaced
+    core.ping = "wrong project or token"
+    assert setup("-s", "okt_x") == 1 and len(core.joins) == 3
 
 
 def test_setup_token_with_prefix(setup, core, capsys):
